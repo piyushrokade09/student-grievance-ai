@@ -48,6 +48,7 @@ app.*.map.json
 .widget_preview/
 
 # Python
+**/.venv-deploy/
 **/.venv/
 **/__pycache__/
 *.py[cod]

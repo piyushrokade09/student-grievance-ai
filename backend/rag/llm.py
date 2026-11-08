@@ -90,6 +90,8 @@ STRICT GROUNDING RULES:
             },
         ],
         temperature=0,
+        max_completion_tokens=4096,
+        reasoning_effort="low",
     )
 
     answer = response.choices[0].message.content

@@ -1,4 +1,6 @@
 
+import re
+
 from rag.embeddings import generate_query_embedding
 from rag.vector_store import collection
 
@@ -45,6 +47,29 @@ def _is_appeal_query(query: str) -> bool:
     )
 
 
+def _get_policy_source_filter(query: str) -> dict | None:
+    """Identify the academic level explicitly mentioned in a question."""
+
+    text = query.lower()
+
+    if re.search(r"\b(phd|ph\.d|doctoral|doctorate)\b", text):
+        return {"source": "PhDRulesandRegulations.pdf"}
+
+    if re.search(
+        r"\b(postgraduate|post-graduate|post graduate|masters|mba|mca|mtech|msc|mcom)\b",
+        text,
+    ):
+        return {"source": "PGAcademicRulesandRegulations.pdf"}
+
+    if re.search(
+        r"\b(undergraduate|under-graduate|under graduate|bachelor|bca|bba|bcom|bsc|btech)\b",
+        text,
+    ):
+        return {"source": "UGAcademicRulesandRegulations.pdf"}
+
+    return None
+
+
 def retrieve_policy(query: str, top_k: int = 5) -> list[dict]:
     """Retrieve and rank policy passages using semantic and keyword relevance."""
 
@@ -61,6 +86,9 @@ def retrieve_policy(query: str, top_k: int = 5) -> list[dict]:
 
     normalized_query = query.strip()
 
+    # Identify the academic level before expanding the query.
+    source_filter = _get_policy_source_filter(normalized_query)
+
     # Expand student terminology only for grade-appeal questions.
     if _is_appeal_query(normalized_query):
         normalized_query += (
@@ -75,11 +103,17 @@ def retrieve_policy(query: str, top_k: int = 5) -> list[dict]:
 
     candidate_count = min(max(top_k * 4, 10), count)
 
-    results = collection.query(
-        query_embeddings=[query_embedding],
-        n_results=candidate_count,
-        include=["documents", "metadatas", "distances"],
-    )
+    query_arguments = {
+        "query_embeddings": [query_embedding],
+        "n_results": candidate_count,
+        "include": ["documents", "metadatas", "distances"],
+    }
+
+    # Restrict retrieval to the relevant academic policy when identified.
+    if source_filter:
+        query_arguments["where"] = source_filter
+
+    results = collection.query(**query_arguments)
 
     documents = results["documents"][0] or []
     metadatas = results["metadatas"][0] or []
@@ -92,6 +126,7 @@ def retrieve_policy(query: str, top_k: int = 5) -> list[dict]:
             word.lower().strip(".,?!:;()[]{}\"'")
             for word in normalized_query.split()
         }
+
         weighted_keywords = [
             (word, 1)
             for word in query_words
@@ -124,8 +159,6 @@ def retrieve_policy(query: str, top_k: int = 5) -> list[dict]:
             weight for _, weight in matched_keywords
         )
 
-        # Semantic distance remains important. Specific policy wording
-        # helps rank direct matches above passages with incidental terms.
         relevance_score = float(distance) - min(
             keyword_score * 0.025, 0.20
         )
@@ -151,18 +184,19 @@ def retrieve_policy(query: str, top_k: int = 5) -> list[dict]:
 
 if __name__ == "__main__":
     test_queries = [
+        "What are the rules for undergraduate students?",
+        "What are the rules for postgraduate students?",
+        "What are the rules for PhD students?",
         "What are the rules for revaluation of examination marks?",
-        "How can I appeal if I receive a lower grade than expected?",
-        "Can I request a review of my answer script?",
     ]
 
     for query in test_queries:
         print(f"\n{'=' * 75}")
         print(f"QUESTION: {query}")
 
-        for index, result in enumerate(
-            retrieve_policy(query, top_k=3), start=1
-        ):
+        results = retrieve_policy(query, top_k=3)
+
+        for index, result in enumerate(results, start=1):
             print(f"\nResult {index}")
             print(
                 f"Source: {result['source']}, "

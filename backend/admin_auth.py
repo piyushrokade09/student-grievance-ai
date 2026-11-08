@@ -1,4 +1,4 @@
-
+import os
 import base64
 import hashlib
 import hmac
@@ -7,20 +7,28 @@ import secrets
 import time
 from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from database.mongodb import users_collection
 
+load_dotenv()
 
-# Generate a persistent signing secret locally.
+# Use hosting environment secret when available.
+# Otherwise, use the persistent local secret file.
 SECRET_FILE = Path(__file__).parent / ".admin_token_secret"
 
-if not SECRET_FILE.exists():
-    SECRET_FILE.write_text(secrets.token_hex(32))
-    SECRET_FILE.chmod(0o600)
+environment_secret = os.getenv("ADMIN_TOKEN_SECRET")
 
-SECRET = SECRET_FILE.read_text().strip().encode("utf-8")
+if environment_secret:
+    SECRET = environment_secret.encode("utf-8")
+else:
+    if not SECRET_FILE.exists():
+        SECRET_FILE.write_text(secrets.token_hex(32))
+        SECRET_FILE.chmod(0o600)
+
+    SECRET = SECRET_FILE.read_text().strip().encode("utf-8")
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
